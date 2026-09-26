@@ -3,8 +3,11 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
+
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/kanarinn/Communication-app/services/auth/internal/users"
 )
@@ -17,7 +20,9 @@ type Server struct {
 func New(store *users.Store) *Server {
 	s := &Server{store: store, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+
 	s.mux.HandleFunc("POST /auth/register", s.handleRegister)
+	s.mux.HandleFunc("POST /auth/login", s.handleLogin)
 	return s
 }
 
@@ -30,7 +35,7 @@ type credentials struct {
 
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var in credentials
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	if err := decodeJSON(r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid json")
 		return
 	}
@@ -39,13 +44,46 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "username and password are required")
 		return
 	}
-	// TODO: hash the password before this gets a real database.
-	u, err := s.store.Create(in.Username, in.Password)
-	if errors.Is(err, users.ErrUsernameTaken) {
+	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not hash password")
+		return
+	}
+	u, err := s.store.Create(r.Context(), in.Username, string(hash))
+	switch {
+	case errors.Is(err, users.ErrUsernameTaken):
 		writeError(w, http.StatusConflict, "username already taken")
+		return
+	case err != nil:
+		log.Printf("register: %v", err)
+		writeError(w, http.StatusInternalServerError, "database error")
 		return
 	}
 	writeJSON(w, http.StatusCreated, u)
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var in credentials
+	if err := decodeJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	u, hash, err := s.store.ByUsername(r.Context(), strings.TrimSpace(in.Username))
+	if err != nil && !errors.Is(err, users.ErrNotFound) {
+		log.Printf("login: %v", err)
+		writeError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+
+	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
+		writeError(w, http.StatusUnauthorized, "invalid username or password")
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+func decodeJSON(r *http.Request, v any) error {
+	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20)).Decode(v)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
