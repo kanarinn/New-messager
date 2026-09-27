@@ -6,19 +6,24 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/kanarinn/Communication-app/services/auth/internal/token"
 	"github.com/kanarinn/Communication-app/services/auth/internal/users"
 )
 
+const tokenTTL = 7 * 24 * time.Hour
+
 type Server struct {
-	store *users.Store
-	mux   *http.ServeMux
+	store  *users.Store
+	secret []byte
+	mux    *http.ServeMux
 }
 
-func New(store *users.Store) *Server {
-	s := &Server{store: store, mux: http.NewServeMux()}
+func New(store *users.Store, secret []byte) *Server {
+	s := &Server{store: store, secret: secret, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
 
 	s.mux.HandleFunc("POST /auth/register", s.handleRegister)
@@ -31,6 +36,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.Serve
 type credentials struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+}
+
+type authResponse struct {
+	Token string     `json:"token"`
+	User  users.User `json:"user"`
 }
 
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +69,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "database error")
 		return
 	}
-	writeJSON(w, http.StatusCreated, u)
+	s.issue(w, http.StatusCreated, u)
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +89,20 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid username or password")
 		return
 	}
-	writeJSON(w, http.StatusOK, u)
+	s.issue(w, http.StatusOK, u)
+}
+
+func (s *Server) issue(w http.ResponseWriter, status int, u users.User) {
+	tok, err := token.Sign(s.secret, token.Claims{
+		Sub:      u.ID,
+		Username: u.Username,
+		Exp:      time.Now().Add(tokenTTL).Unix(),
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not sign token")
+		return
+	}
+	writeJSON(w, status, authResponse{Token: tok, User: u})
 }
 
 func decodeJSON(r *http.Request, v any) error {

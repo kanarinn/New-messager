@@ -27,7 +27,7 @@ func main() {
 		log.Fatalf("migrate: %v", err)
 	}
 
-	srv := httpapi.New(store)
+	srv := httpapi.New(store, []byte(mustEnv("JWT_SECRET")))
 
 	port := os.Getenv("PORT")
 	if port == "" {
