@@ -5,6 +5,7 @@ services:
       - "8080:8080"
     environment:
       AUTH_URL: http://auth:8080
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
     depends_on:
       - auth
 
@@ -12,6 +13,7 @@ services:
     build: ./services/auth
     environment:
       DATABASE_URL: postgres://app:app@postgres:5432/auth?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
     depends_on:
       postgres:
         condition: service_healthy
