@@ -28,6 +28,7 @@ func New(store *users.Store, secret []byte) *Server {
 
 	s.mux.HandleFunc("POST /auth/register", s.handleRegister)
 	s.mux.HandleFunc("POST /auth/login", s.handleLogin)
+	s.mux.HandleFunc("GET /users/@me", s.handleMe)
 	return s
 }
 
@@ -103,6 +104,24 @@ func (s *Server) issue(w http.ResponseWriter, status int, u users.User) {
 		return
 	}
 	writeJSON(w, status, authResponse{Token: tok, User: u})
+}
+
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	id := r.Header.Get("X-User-ID")
+	if id == "" {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	u, err := s.store.ByID(r.Context(), id)
+	if errors.Is(err, users.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "user not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
 }
 
 func decodeJSON(r *http.Request, v any) error {
