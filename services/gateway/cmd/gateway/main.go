@@ -30,7 +30,7 @@ func main() {
 		port = "8080"
 	}
 	log.Printf("gateway listening on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, mux))
+	log.Fatal(http.ListenAndServe(":"+port, sanitize(mux)))
 }
 
 func route(mux *http.ServeMux, prefix string, h http.Handler) {
@@ -39,6 +39,14 @@ func route(mux *http.ServeMux, prefix string, h http.Handler) {
 }
 
 func stripAPI(h http.Handler) http.Handler { return http.StripPrefix("/api", h) }
+
+func sanitize(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Del("X-User-ID")
+		r.Header.Del("X-Username")
+		next.ServeHTTP(w, r)
+	})
+}
 
 func requireAuth(secret []byte, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
