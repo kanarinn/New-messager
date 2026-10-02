@@ -1,0 +1,5 @@
+/* Deliberately unstyled. Only layout and gray delimiter lines. */
+body {
+  font-family: sans-serif;
+  margin: 16px;
+}
