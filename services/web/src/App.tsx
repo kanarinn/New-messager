@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { getToken } from './lib/api'
+import { useToken } from './lib/api'
 import { navigate, usePath } from './lib/router'
 import AuthForm from './pages/AuthForm'
 import Me from './pages/Me'
@@ -11,7 +11,7 @@ function Redirect({ to }: { to: string }) {
 
 export default function App() {
   const path = usePath()
-  const authed = getToken() !== null
+  const authed = useToken() !== null
 
   switch (path) {
     case '/login':

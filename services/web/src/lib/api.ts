@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { navigate } from './router'
 
 const TOKEN_KEY = 'token'
@@ -6,9 +7,27 @@ export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY)
 }
 
+// Components must not call getToken() directly during render: the React
+// Compiler would cache the result forever. Changes are announced through
+// these listeners so useToken() re-renders whoever depends on the token.
+const tokenListeners = new Set<() => void>()
+
 export function setToken(token: string | null) {
   if (token) localStorage.setItem(TOKEN_KEY, token)
   else localStorage.removeItem(TOKEN_KEY)
+  tokenListeners.forEach((l) => l())
+}
+
+function subscribeToken(cb: () => void) {
+  tokenListeners.add(cb)
+  return () => {
+    tokenListeners.delete(cb)
+  }
+}
+
+/** Reactive token for components: re-renders on login and logout. */
+export function useToken(): string | null {
+  return useSyncExternalStore(subscribeToken, getToken)
 }
 
 export class ApiError extends Error {
