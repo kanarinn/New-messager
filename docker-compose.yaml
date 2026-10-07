@@ -28,7 +28,13 @@ services:
       postgres:
         condition: service_healthy
 
-  postgres:
+  chat:
+    build: ./services/chat
+    environment:
+      DATABASE_URL: postgres://app:app@postgres:5432/chat?sslmode=disable
+      AUTH_URL: http://auth:8080
+    depends_on:
+      postgres:
         condition: service_healthy
 
   postgres:
