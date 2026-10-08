@@ -29,6 +29,9 @@ func New(store *users.Store, secret []byte) *Server {
 	s.mux.HandleFunc("POST /auth/register", s.handleRegister)
 	s.mux.HandleFunc("POST /auth/login", s.handleLogin)
 	s.mux.HandleFunc("GET /users/@me", s.handleMe)
+
+	s.mux.HandleFunc("GET /internal/users/by-username/{username}", s.handleInternalByUsername)
+	s.mux.HandleFunc("GET /internal/users", s.handleInternalByIDs)
 	return s
 }
 
@@ -122,6 +125,39 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, u)
+}
+
+func (s *Server) handleInternalByUsername(w http.ResponseWriter, r *http.Request) {
+	u, _, err := s.store.ByUsername(r.Context(), r.PathValue("username"))
+	if errors.Is(err, users.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "user not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+func (s *Server) handleInternalByIDs(w http.ResponseWriter, r *http.Request) {
+	var ids []string
+	if raw := r.URL.Query().Get("ids"); raw != "" {
+		ids = strings.Split(raw, ",")
+	}
+	if len(ids) == 0 {
+		writeJSON(w, http.StatusOK, []users.User{})
+		return
+	}
+	list, err := s.store.ByIDs(r.Context(), ids)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	if list == nil {
+		list = []users.User{}
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 func decodeJSON(r *http.Request, v any) error {
