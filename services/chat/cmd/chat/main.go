@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kanarinn/Communication-app/services/chat/internal/authclient"
+	"github.com/kanarinn/Communication-app/services/chat/internal/httpapi"
 	"github.com/kanarinn/Communication-app/services/chat/internal/store"
 )
 
@@ -25,8 +27,7 @@ func main() {
 		log.Fatalf("migrate: %v", err)
 	}
 
-	srv := http.NewServeMux()
-	srv.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	srv := httpapi.New(st, authclient.New(mustEnv("AUTH_URL")))
 
 	port := os.Getenv("PORT")
 	if port == "" {

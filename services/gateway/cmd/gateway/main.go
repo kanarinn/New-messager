@@ -14,6 +14,7 @@ import (
 
 func main() {
 	authProxy := newProxy(mustEnv("AUTH_URL"))
+	chatProxy := newProxy(mustEnv("CHAT_URL"))
 	secret := []byte(mustEnv("JWT_SECRET"))
 
 	mux := http.NewServeMux()
@@ -24,6 +25,7 @@ func main() {
 	route(mux, "/api/auth", stripAPI(authProxy))
 
 	route(mux, "/api/users", requireAuth(secret, stripAPI(authProxy)))
+	route(mux, "/api/friends", requireAuth(secret, stripAPI(chatProxy)))
 
 	port := os.Getenv("PORT")
 	if port == "" {
