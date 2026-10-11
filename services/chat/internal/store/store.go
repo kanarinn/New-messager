@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -91,16 +91,51 @@ func (s *Store) PendingRequests(ctx context.Context, userID string) (incoming, o
 }
 
 func (s *Store) SendRequest(ctx context.Context, from, to string) (Request, error) {
-	var out Request
-	err := s.db.QueryRow(ctx, `
-		INSERT INTO friend_requests (from_user, to_user) VALUES ($1::uuid, $2::uuid)
-		RETURNING id, from_user::text, to_user::text, status, created_at`, from, to,
-	).Scan(&out.ID, &out.FromUser, &out.ToUser, &out.Status, &out.CreatedAt)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation on the pair index
-		return Request{}, ErrAlreadyRequested
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return Request{}, err
 	}
-	return out, err
+	defer tx.Rollback(ctx)
+
+	var existing Request
+	err = tx.QueryRow(ctx, `
+		SELECT id, from_user::text, to_user::text, status, created_at
+		FROM friend_requests
+		WHERE (from_user::text = $1 AND to_user::text = $2)
+		   OR (from_user::text = $2 AND to_user::text = $1)
+		FOR UPDATE`, from, to,
+	).Scan(&existing.ID, &existing.FromUser, &existing.ToUser, &existing.Status, &existing.CreatedAt)
+
+	var out Request
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		err = tx.QueryRow(ctx, `
+			INSERT INTO friend_requests (from_user, to_user) VALUES ($1::uuid, $2::uuid)
+			RETURNING id, from_user::text, to_user::text, status, created_at`, from, to,
+		).Scan(&out.ID, &out.FromUser, &out.ToUser, &out.Status, &out.CreatedAt)
+	case err != nil:
+		return Request{}, err
+	case existing.Status == "accepted":
+		return Request{}, ErrAlreadyFriends
+	case existing.Status == "pending" && existing.FromUser == from:
+		return Request{}, ErrAlreadyRequested
+	case existing.Status == "pending": // they asked first: accept
+		err = tx.QueryRow(ctx, `
+			UPDATE friend_requests SET status = 'accepted' WHERE id = $1
+			RETURNING id, from_user::text, to_user::text, status, created_at`, existing.ID,
+		).Scan(&out.ID, &out.FromUser, &out.ToUser, &out.Status, &out.CreatedAt)
+	default: // declined: start over in the new direction
+		err = tx.QueryRow(ctx, `
+			UPDATE friend_requests
+			SET status = 'pending', from_user = $2::uuid, to_user = $3::uuid, created_at = now()
+			WHERE id = $1
+			RETURNING id, from_user::text, to_user::text, status, created_at`, existing.ID, from, to,
+		).Scan(&out.ID, &out.FromUser, &out.ToUser, &out.Status, &out.CreatedAt)
+	}
+	if err != nil {
+		return Request{}, err
+	}
+	return out, tx.Commit(ctx)
 }
 
 func (s *Store) Respond(ctx context.Context, requestID int64, userID string, accept bool) error {
