@@ -17,6 +17,14 @@ type Request struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+type Message struct {
+	ID          int64     `json:"id"`
+	SenderID    string    `json:"senderId"`
+	RecipientID string    `json:"recipientId"`
+	Body        string    `json:"body"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
 var (
 	ErrNotFound         = errors.New("not found")
 	ErrAlreadyFriends   = errors.New("already friends")
@@ -41,6 +49,17 @@ func (s *Store) Migrate(ctx context.Context) error {
 
 		CREATE UNIQUE INDEX IF NOT EXISTS friend_requests_pair_idx
 			ON friend_requests (LEAST(from_user, to_user), GREATEST(from_user, to_user));
+
+		CREATE TABLE IF NOT EXISTS messages (
+			id           bigserial PRIMARY KEY,
+			sender_id    uuid NOT NULL,
+			recipient_id uuid NOT NULL,
+			body         text NOT NULL,
+			created_at   timestamptz NOT NULL DEFAULT now()
+		);
+
+		CREATE INDEX IF NOT EXISTS messages_pair_idx
+			ON messages (LEAST(sender_id, recipient_id), GREATEST(sender_id, recipient_id), id);
 	`)
 	return err
 }
@@ -164,4 +183,47 @@ func (s *Store) AreFriends(ctx context.Context, a, b string) (bool, error) {
 			  AND ((from_user::text = $1 AND to_user::text = $2)
 			    OR (from_user::text = $2 AND to_user::text = $1)))`, a, b).Scan(&ok)
 	return ok, err
+}
+
+func (s *Store) SaveMessage(ctx context.Context, sender, recipient, body string) (Message, error) {
+	var m Message
+	err := s.db.QueryRow(ctx, `
+		INSERT INTO messages (sender_id, recipient_id, body) VALUES ($1::uuid, $2::uuid, $3)
+		RETURNING id, sender_id::text, recipient_id::text, body, created_at`, sender, recipient, body,
+	).Scan(&m.ID, &m.SenderID, &m.RecipientID, &m.Body, &m.CreatedAt)
+	return m, err
+}
+
+func (s *Store) Messages(ctx context.Context, a, b string, beforeID int64, limit int) ([]Message, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT id, sender_id::text, recipient_id::text, body, created_at
+		FROM messages
+		WHERE ((sender_id::text = $1 AND recipient_id::text = $2)
+		    OR (sender_id::text = $2 AND recipient_id::text = $1))
+		  AND ($3::bigint = 0 OR id < $3::bigint)
+		ORDER BY id DESC
+		LIMIT $4`, a, b, beforeID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Message
+	for rows.Next() {
+		var m Message
+		if err := rows.Scan(&m.ID, &m.SenderID, &m.RecipientID, &m.Body, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Reverse: we fetched newest-first to apply LIMIT, but display oldest-first.
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	if out == nil {
+		out = []Message{}
+	}
+	return out, nil
 }

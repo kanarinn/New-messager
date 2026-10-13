@@ -27,6 +27,8 @@ func New(st *store.Store, auth *authclient.Client) *Server {
 	s.mux.HandleFunc("POST /friends/requests", s.handleSendRequest)
 	s.mux.HandleFunc("POST /friends/requests/{id}/accept", s.respond(true))
 	s.mux.HandleFunc("POST /friends/requests/{id}/decline", s.respond(false))
+	s.mux.HandleFunc("GET /messages/{userID}", s.handleMessages)
+	s.mux.HandleFunc("POST /messages/{userID}", s.handleSendMessage)
 	return s
 }
 
@@ -141,6 +143,65 @@ func (s *Server) respond(accept bool) http.HandlerFunc {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
+	me := callerID(r)
+	peer := r.PathValue("userID")
+
+	friends, err := s.store.AreFriends(r.Context(), me, peer)
+	if err != nil {
+		s.dbError(w, err)
+		return
+	}
+	if !friends {
+		writeError(w, http.StatusForbidden, "you can only read conversations with friends")
+		return
+	}
+	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	msgs, err := s.store.Messages(r.Context(), me, peer, before, limit)
+	if err != nil {
+		s.dbError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
+}
+
+func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
+	me := callerID(r)
+	peer := r.PathValue("userID")
+
+	var in struct {
+		Body string `json:"body"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	body := strings.TrimSpace(in.Body)
+	if body == "" || len(body) > 4000 {
+		writeError(w, http.StatusBadRequest, "message must be 1-4000 characters")
+		return
+	}
+	friends, err := s.store.AreFriends(r.Context(), me, peer)
+	if err != nil {
+		s.dbError(w, err)
+		return
+	}
+	if !friends {
+		writeError(w, http.StatusForbidden, "you can only message friends")
+		return
+	}
+	msg, err := s.store.SaveMessage(r.Context(), me, peer, body)
+	if err != nil {
+		s.dbError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, msg)
 }
 
 func callerID(r *http.Request) string { return r.Header.Get("X-User-ID") }
