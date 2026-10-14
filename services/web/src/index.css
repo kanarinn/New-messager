@@ -37,6 +37,28 @@ body {
   min-width: 0;
 }
 
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  border: 1px solid gray;
+  padding: 8px;
+}
+
+.messages p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.compose {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.compose input {
+  flex: 1;
+}
+
 button.link {
   background: none;
   border: none;

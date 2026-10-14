@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import Chat from '../components/Chat'
 import FriendsPanel from '../components/FriendsPanel'
 import { api, errorMessage, setToken } from '../lib/api'
 import { navigate } from '../lib/router'
@@ -44,7 +45,11 @@ export default function Me() {
         )}
       </aside>
       <main className="chat">
-        {selected ? <p>Chat with {selected.username} is not built yet.</p> : <p>Select a friend.</p>}
+        {me && selected ? (
+          <Chat key={selected.id} me={me} peer={selected} />
+        ) : (
+          <p>Select a friend to start chatting.</p>
+        )}
       </main>
     </div>
   )

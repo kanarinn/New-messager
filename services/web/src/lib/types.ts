@@ -19,3 +19,11 @@ export interface FriendsResponse {
   incoming: FriendRequest[]
   outgoing: FriendRequest[]
 }
+
+export interface Message {
+  id: number
+  senderId: string
+  recipientId: string
+  body: string
+  createdAt: string
+}
