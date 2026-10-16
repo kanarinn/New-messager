@@ -10,17 +10,19 @@ import (
 	"time"
 
 	"github.com/kanarinn/Communication-app/services/chat/internal/authclient"
+	"github.com/kanarinn/Communication-app/services/chat/internal/realtime"
 	"github.com/kanarinn/Communication-app/services/chat/internal/store"
 )
 
 type Server struct {
 	store *store.Store
 	auth  *authclient.Client
+	hub   *realtime.Hub
 	mux   *http.ServeMux
 }
 
-func New(st *store.Store, auth *authclient.Client) *Server {
-	s := &Server{store: st, auth: auth, mux: http.NewServeMux()}
+func New(st *store.Store, auth *authclient.Client, hub *realtime.Hub) *Server {
+	s := &Server{store: st, auth: auth, hub: hub, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
 
 	s.mux.HandleFunc("GET /friends", s.handleFriends)
@@ -29,6 +31,7 @@ func New(st *store.Store, auth *authclient.Client) *Server {
 	s.mux.HandleFunc("POST /friends/requests/{id}/decline", s.respond(false))
 	s.mux.HandleFunc("GET /messages/{userID}", s.handleMessages)
 	s.mux.HandleFunc("POST /messages/{userID}", s.handleSendMessage)
+	s.mux.HandleFunc("GET /ws", hub.ServeWS)
 	return s
 }
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/kanarinn/Communication-app/services/chat/internal/authclient"
 	"github.com/kanarinn/Communication-app/services/chat/internal/httpapi"
+	"github.com/kanarinn/Communication-app/services/chat/internal/realtime"
 	"github.com/kanarinn/Communication-app/services/chat/internal/store"
 )
 
@@ -27,7 +28,9 @@ func main() {
 		log.Fatalf("migrate: %v", err)
 	}
 
-	srv := httpapi.New(st, authclient.New(mustEnv("AUTH_URL")))
+	hub := realtime.NewHub(st)
+
+	srv := httpapi.New(st, authclient.New(mustEnv("AUTH_URL")), hub)
 
 	port := os.Getenv("PORT")
 	if port == "" {

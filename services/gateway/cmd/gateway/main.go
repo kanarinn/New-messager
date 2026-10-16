@@ -28,6 +28,8 @@ func main() {
 	route(mux, "/api/friends", requireAuth(secret, stripAPI(chatProxy)))
 	route(mux, "/api/messages", requireAuth(secret, stripAPI(chatProxy)))
 
+	mux.Handle("/ws", requireAuth(secret, chatProxy))
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
