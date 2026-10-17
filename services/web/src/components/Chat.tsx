@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../lib/api'
-import type { Message, User } from '../lib/types'
-
-const POLL_MS = 2000
+import type { Message, ServerEvent, User } from '../lib/types'
 
 interface Props {
   me: User
   peer: User
+  socket: WebSocket | null
 }
 
-export default function Chat({ me, peer }: Props) {
+export default function Chat({ me, peer, socket }: Props) {
   const [messages, setMessages] = useState<Message[]>([])
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -17,43 +16,46 @@ export default function Chat({ me, peer }: Props) {
 
   useEffect(() => {
     let cancelled = false
-    function load() {
-      api<{ messages: Message[] }>(`/messages/${peer.id}`)
-        .then((res) => {
-          if (!cancelled) setMessages(res.messages)
-        })
-        .catch((err) => {
-          if (!cancelled) setError(errorMessage(err))
-        })
-    }
-    load()
-    // No push channel yet: ask the server every couple of seconds.
-    const timer = window.setInterval(load, POLL_MS)
+    api<{ messages: Message[] }>(`/messages/${peer.id}`)
+      .then((res) => {
+        if (!cancelled) setMessages(res.messages)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(errorMessage(err))
+      })
     return () => {
       cancelled = true
-      window.clearInterval(timer)
     }
   }, [peer.id])
+
+  useEffect(() => {
+    if (!socket) return
+    function onMessage(ev: MessageEvent<string>) {
+      const data = JSON.parse(ev.data) as ServerEvent
+      if (data.type === 'error') {
+        setError(data.error)
+        return
+      }
+      const m = data.message
+      // The hub only sends us messages we are part of; keep the ones for this peer.
+      if (m.senderId !== peer.id && m.recipientId !== peer.id) return
+      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
+    }
+    socket.addEventListener('message', onMessage)
+    return () => socket.removeEventListener('message', onMessage)
+  }, [socket, peer.id])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView()
   }, [messages])
 
-  async function send(e: FormEvent) {
+  function send(e: FormEvent) {
     e.preventDefault()
     const body = draft.trim()
-    if (!body) return
+    if (!body || !socket) return
+    socket.send(JSON.stringify({ type: 'send', to: peer.id, body }))
+    setDraft('')
     setError(null)
-    try {
-      const m = await api<Message>(`/messages/${peer.id}`, {
-        method: 'POST',
-        body: JSON.stringify({ body }),
-      })
-      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
-      setDraft('')
-    } catch (err) {
-      setError(errorMessage(err))
-    }
   }
 
   return (
@@ -77,9 +79,10 @@ export default function Chat({ me, peer }: Props) {
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Type a message"
+          placeholder={socket ? 'Type a message' : 'Connecting…'}
+          disabled={!socket}
         />
-        <button type="submit" disabled={!draft.trim()}>
+        <button type="submit" disabled={!socket || !draft.trim()}>
           Send
         </button>
       </form>

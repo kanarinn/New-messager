@@ -27,3 +27,7 @@ export interface Message {
   body: string
   createdAt: string
 }
+
+export type ServerEvent =
+  | { type: 'message'; message: Message }
+  | { type: 'error'; error: string }

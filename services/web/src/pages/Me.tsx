@@ -4,12 +4,14 @@ import FriendsPanel from '../components/FriendsPanel'
 import { api, errorMessage, setToken } from '../lib/api'
 import { navigate } from '../lib/router'
 import type { FriendsResponse, User } from '../lib/types'
+import { useSocket } from '../lib/useSocket'
 
 export default function Me() {
   const [me, setMe] = useState<User | null>(null)
   const [friends, setFriends] = useState<FriendsResponse | null>(null)
   const [selected, setSelected] = useState<User | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const socket = useSocket()
 
   const loadFriends = useCallback(() => {
     api<FriendsResponse>('/friends')
@@ -46,7 +48,7 @@ export default function Me() {
       </aside>
       <main className="chat">
         {me && selected ? (
-          <Chat key={selected.id} me={me} peer={selected} />
+          <Chat key={selected.id} me={me} peer={selected} socket={socket} />
         ) : (
           <p>Select a friend to start chatting.</p>
         )}

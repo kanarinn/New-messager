@@ -61,6 +61,11 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T
 }
 
+export function wsUrl(): string {
+  const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
+  return `${proto}://${window.location.host}/ws?token=${encodeURIComponent(getToken() ?? '')}`
+}
+
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong'
 }
