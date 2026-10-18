@@ -30,7 +30,6 @@ func New(st *store.Store, auth *authclient.Client, hub *realtime.Hub) *Server {
 	s.mux.HandleFunc("POST /friends/requests/{id}/accept", s.respond(true))
 	s.mux.HandleFunc("POST /friends/requests/{id}/decline", s.respond(false))
 	s.mux.HandleFunc("GET /messages/{userID}", s.handleMessages)
-	s.mux.HandleFunc("POST /messages/{userID}", s.handleSendMessage)
 	s.mux.HandleFunc("GET /ws", hub.ServeWS)
 	return s
 }
@@ -172,39 +171,6 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
-}
-
-func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
-	me := callerID(r)
-	peer := r.PathValue("userID")
-
-	var in struct {
-		Body string `json:"body"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
-		return
-	}
-	body := strings.TrimSpace(in.Body)
-	if body == "" || len(body) > 4000 {
-		writeError(w, http.StatusBadRequest, "message must be 1-4000 characters")
-		return
-	}
-	friends, err := s.store.AreFriends(r.Context(), me, peer)
-	if err != nil {
-		s.dbError(w, err)
-		return
-	}
-	if !friends {
-		writeError(w, http.StatusForbidden, "you can only message friends")
-		return
-	}
-	msg, err := s.store.SaveMessage(r.Context(), me, peer, body)
-	if err != nil {
-		s.dbError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, msg)
 }
 
 func callerID(r *http.Request) string { return r.Header.Get("X-User-ID") }
