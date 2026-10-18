@@ -9,11 +9,15 @@ import (
 	"sync"
 
 	"github.com/gorilla/websocket"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/kanarinn/Communication-app/services/chat/internal/store"
 )
 
-const maxBodyLen = 4000
+const (
+	channel    = "chat:messages"
+	maxBodyLen = 4000
+)
 
 type inbound struct {
 	Type string `json:"type"` // "send"
@@ -34,23 +38,36 @@ type client struct {
 }
 
 type Hub struct {
+	rdb   *redis.Client
 	store *store.Store
 
 	mu      sync.RWMutex
 	clients map[string]map[*client]struct{} // userID -> open connections
 }
 
-func NewHub(st *store.Store) *Hub {
-	return &Hub{store: st, clients: map[string]map[*client]struct{}{}}
+func NewHub(rdb *redis.Client, st *store.Store) *Hub {
+	return &Hub{rdb: rdb, store: st, clients: map[string]map[*client]struct{}{}}
 }
 
-// broadcast pushes a saved message to every open connection of both users.
-func (h *Hub) broadcast(m store.Message) {
-	payload, _ := json.Marshal(outbound{Type: "message", Message: &m})
-	h.deliver(m.SenderID, payload)
-	if m.RecipientID != m.SenderID {
-		h.deliver(m.RecipientID, payload)
+func (h *Hub) Run(ctx context.Context) error {
+	sub := h.rdb.Subscribe(ctx, channel)
+	defer sub.Close()
+	if _, err := sub.Receive(ctx); err != nil {
+		return err
 	}
+	for msg := range sub.Channel() {
+		var m store.Message
+		if err := json.Unmarshal([]byte(msg.Payload), &m); err != nil {
+			log.Printf("hub: bad payload: %v", err)
+			continue
+		}
+		payload, _ := json.Marshal(outbound{Type: "message", Message: &m})
+		h.deliver(m.SenderID, payload)
+		if m.RecipientID != m.SenderID {
+			h.deliver(m.RecipientID, payload)
+		}
+	}
+	return ctx.Err()
 }
 
 func (h *Hub) deliver(userID string, payload []byte) {
@@ -151,7 +168,11 @@ func (h *Hub) handleSend(ctx context.Context, c *client, in inbound) string {
 		log.Printf("hub: SaveMessage: %v", err)
 		return "database error"
 	}
-	h.broadcast(m)
+	payload, _ := json.Marshal(m)
+	if err := h.rdb.Publish(ctx, channel, payload).Err(); err != nil {
+		log.Printf("hub: publish: %v", err)
+		return "delivery failed"
+	}
 	return ""
 }
 
