@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/redis/go-redis/v9"
@@ -15,8 +16,11 @@ import (
 )
 
 const (
-	channel    = "chat:messages"
-	maxBodyLen = 4000
+	channel      = "chat:messages"
+	maxBodyLen   = 4000
+	writeTimeout = 10 * time.Second
+	pingInterval = 30 * time.Second
+	pongTimeout  = 60 * time.Second
 )
 
 type inbound struct {
@@ -124,6 +128,11 @@ func (h *Hub) remove(c *client) {
 }
 
 func (h *Hub) readLoop(ctx context.Context, c *client) {
+	c.conn.SetReadLimit(16 << 10)
+	c.conn.SetReadDeadline(time.Now().Add(pongTimeout))
+	c.conn.SetPongHandler(func(string) error {
+		return c.conn.SetReadDeadline(time.Now().Add(pongTimeout))
+	})
 	for {
 		_, data, err := c.conn.ReadMessage()
 		if err != nil {
@@ -183,11 +192,26 @@ func (c *client) fail(msg string) {
 	default:
 	}
 }
+
 func (c *client) writeLoop() {
+	ticker := time.NewTicker(pingInterval)
+	defer ticker.Stop()
 	defer c.conn.Close()
-	for payload := range c.send {
-		if err := c.conn.WriteMessage(websocket.TextMessage, payload); err != nil {
-			return
+	for {
+		select {
+		case payload, ok := <-c.send:
+			if !ok {
+				c.conn.WriteControl(websocket.CloseMessage, nil, time.Now().Add(writeTimeout))
+				return
+			}
+			c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+			if err := c.conn.WriteMessage(websocket.TextMessage, payload); err != nil {
+				return
+			}
+		case <-ticker.C:
+			if err := c.conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeTimeout)); err != nil {
+				return
+			}
 		}
 	}
 }
