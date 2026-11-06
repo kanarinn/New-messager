@@ -83,7 +83,12 @@ func newProxy(raw string) *httputil.ReverseProxy {
 	if err != nil {
 		log.Fatalf("bad upstream url %q: %v", raw, err)
 	}
-	return httputil.NewSingleHostReverseProxy(target)
+	p := httputil.NewSingleHostReverseProxy(target)
+	p.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		log.Printf("proxy %s %s -> %s: %v", r.Method, r.URL.Path, target.Host, err)
+		writeError(w, http.StatusBadGateway, "upstream unavailable")
+	}
+	return p
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
