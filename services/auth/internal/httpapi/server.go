@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -15,6 +16,8 @@ import (
 )
 
 const tokenTTL = 7 * 24 * time.Hour
+
+var usernameRe = regexp.MustCompile(`^[a-zA-Z0-9_]{3,32}$`)
 
 type Server struct {
 	store  *users.Store
@@ -54,8 +57,12 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Username = strings.TrimSpace(in.Username)
-	if in.Username == "" || in.Password == "" {
-		writeError(w, http.StatusBadRequest, "username and password are required")
+	if !usernameRe.MatchString(in.Username) {
+		writeError(w, http.StatusBadRequest, "username must be 3-32 letters, digits or underscores")
+		return
+	}
+	if len(in.Password) < 6 || len(in.Password) > 72 { // 72 is bcrypt's input limit
+		writeError(w, http.StatusBadRequest, "password must be 6-72 characters")
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
