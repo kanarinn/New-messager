@@ -1,4 +1,21 @@
+# OS / editors
 .DS_Store
 .idea/
 .vscode/
+*.swp
+
+# Secrets and local overrides
+.env
+.env.*
+!.env.example
+docker-compose.override.yaml
+
+# Node
 node_modules/
+dist/
+*.log
+
+# Go
+/services/*/bin/
+*.test
+*.out
